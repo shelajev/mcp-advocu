@@ -1,25 +1,22 @@
 package org.acme.client;
 
-import java.util.List;
-
-import org.acme.model.Activity;
 import org.acme.model.ActivitiesResponse;
 import org.acme.model.MemberProfilesResponse;
-import org.eclipse.microprofile.rest.client.annotation.ClientHeaderParam;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 
 /**
  * REST client for the Advocu API endpoints.
  */
 @RegisterRestClient(configKey = "advocu-api")
-@ClientHeaderParam(name = "Content-Type", value = "application/json")
 public interface AdvocuApiClient {
     
     /**
@@ -34,12 +31,11 @@ public interface AdvocuApiClient {
     @GET
     @Path("/api/v1/{communitySlug}/member-profiles")
     @Produces(MediaType.APPLICATION_JSON)
-    @ClientHeaderParam(name = "Authorization", value = "{authHeader}")
     MemberProfilesResponse getMemberProfiles(
             @PathParam("communitySlug") String communitySlug,
             @QueryParam("page") Integer page,
             @QueryParam("size") Integer size,
-            String authHeader);
+            @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader);
     
     /**
      * Get all activities from the community.
@@ -56,7 +52,6 @@ public interface AdvocuApiClient {
     @GET
     @Path("/api/v1/{communitySlug}/activities")
     @Produces(MediaType.APPLICATION_JSON)
-    @ClientHeaderParam(name = "Authorization", value = "{authHeader}")
     ActivitiesResponse getActivities(
             @PathParam("communitySlug") String communitySlug,
             @QueryParam("from") String from,
@@ -64,5 +59,5 @@ public interface AdvocuApiClient {
             @QueryParam("page") Integer page,
             @QueryParam("size") Integer size,
             @QueryParam("updatedAfter") String updatedAfter,
-            String authHeader);
+            @HeaderParam(HttpHeaders.AUTHORIZATION) String authHeader);
 }
