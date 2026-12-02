@@ -1,94 +1,63 @@
-# MCP Server for Advocu API Integration
+# Advocu MCP server
 
-This project implements an MCP (Model-Controller-Presenter) server that integrates with the Advocu API to provide tools for querying information about captains (members) and content (activities).
+Query Advocu community members and activities from an MCP client. The server
+can search members by name, email or ID, filter members by country, and look up
+recent activities or filter them by keyword or member.
 
-## Features
+## Set up the server
 
-The MCP server provides the following tools:
+You need JDK 21 and read-only Advocu OAuth client credentials for your
+community. Get the client ID, client secret, and community slug from your
+Advocu administrator.
 
-1. **Count Captains**: Count the total number of captains in the community
-2. **Filter Captains by Country**: Filter captains by country and get their details
-3. **Filter Captains by Company**: Filter captains by company name and get their details
-4. **Search Content**: Search for content (activities) by query, providing details like date, title, link, etc.
-
-## Configuration
-
-The application requires the following configuration parameters:
-
-- `ADVOCU_CLIENT_ID`: Client ID for OAuth authentication with Advocu API
-- `ADVOCU_CLIENT_SECRET`: Client secret for OAuth authentication with Advocu API
-- `ADVOCU_COMMUNITY_SLUG`: Community slug for Advocu API requests
-
-These parameters can be configured in the following ways:
-
-1. **Environment Variables**:
-   ```
-   export ADVOCU_CLIENT_ID=your-client-id
-   export ADVOCU_CLIENT_SECRET=your-client-secret
-   export ADVOCU_COMMUNITY_SLUG=your-community-slug
-   ```
-
-2. **Application Properties**:
-   Edit `src/main/resources/application.properties` and set:
-   ```
-   advocu.client-id=your-client-id
-   advocu.client-secret=your-client-secret
-   advocu.community-slug=your-community-slug
-   ```
-
-## Running the Application
-
-### Development Mode
-
-You can run the application in dev mode that enables live coding using:
-
-```shell script
-./mvnw quarkus:dev
+```sh
+git clone https://github.com/shelajev/mcp-advocu.git
+cd mcp-advocu
+./mvnw clean verify
+cp .env.example .env
+chmod 600 .env
 ```
 
-> **_NOTE:_**  Quarkus ships with a Dev UI, which is available in dev mode only at <http://localhost:8080/q/dev/>.
+Fill in `ADVOCU_CLIENT_ID` and `ADVOCU_CLIENT_SECRET` in the gitignored
+`.env`. Set `ADVOCU_COMMUNITY_SLUG` for your community. You can also supply
+these settings as environment variables to the server process.
 
-### Production Mode
+## Connect your MCP client
 
-The application can be packaged using:
+Add a local stdio server to your MCP client. This example works with clients
+that accept an `mcpServers` JSON configuration on macOS and Linux. Replace the
+last argument with the absolute path to your checkout. The command changes to
+that directory so Quarkus can find `.env`. If your client cannot find Java,
+replace `java` with the absolute path to the Java 21 executable.
 
-```shell script
-./mvnw package
+```json
+{
+  "mcpServers": {
+    "advocu": {
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "cd \"$1\" && exec java -Dquarkus.http.port=0 -jar target/quarkus-app/quarkus-run.jar",
+        "advocu",
+        "/absolute/path/to/mcp-advocu"
+      ]
+    }
+  }
+}
 ```
 
-It produces the `quarkus-run.jar` file in the `target/quarkus-app/` directory.
-The application is runnable using `java -jar target/quarkus-app/quarkus-run.jar`.
+On Windows, build with `mvnw.cmd clean verify`. Configure your client to run
+`java -Dquarkus.http.port=0 -jar <absolute-path-to-quarkus-run.jar>` over stdio
+with the checkout as its working directory, or supply the three settings as
+environment variables to the server process.
 
-For an _über-jar_, execute:
+After connecting, list the server's tools and call `searchCaptains` with a
+member name you expect to find. A tool list confirms the MCP connection. A
+successful search confirms access to Advocu.
 
-```shell script
-./mvnw package -Dquarkus.package.jar.type=uber-jar
-```
+If OAuth returns `401 invalid_client`, check that the client ID and secret are
+a matching pair and are still active. If the tool list fails, check that the
+client can find Java and the built JAR.
 
-### Native Executable
-
-You can create a native executable using:
-
-```shell script
-./mvnw package -Dnative
-```
-
-Or, if you don't have GraalVM installed, you can run the native executable build in a container:
-
-```shell script
-./mvnw package -Dnative -Dquarkus.native.container-build=true
-```
-
-## API Documentation
-
-The MCP server exposes the tools through a REST API. You can access the API documentation through the Swagger UI at <http://localhost:8080/q/swagger-ui/> when running in dev mode.
-
-## Implementation Details
-
-For detailed information about the implementation, please refer to the [PLAN.md](PLAN.md) file, which outlines the architecture, components, and implementation details of the Advocu API integration.
-
-## Advocu API
-
-This project integrates with the Advocu API, which provides access to community data including member profiles and activities. The API uses OAuth 2.0 with Client Credentials flow for authentication.
-
-For more information about the Advocu API, please refer to the Advocu API documentation provided by the Advocu team.
+The tools can return member profile data, including email addresses. Enable
+the server only in an MCP client approved to handle your community's data.
