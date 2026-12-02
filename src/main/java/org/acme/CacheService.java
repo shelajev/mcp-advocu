@@ -3,9 +3,9 @@ package org.acme;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 import org.acme.client.AdvocuApiClient;
@@ -16,9 +16,10 @@ import org.acme.model.MemberProfilesResponse;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.ProcessingException;
+import jakarta.ws.rs.WebApplicationException;
 
 /**
  * Service for caching Docker captains (member profiles) and activities data.
@@ -43,8 +44,8 @@ public class CacheService {
     int pageSize;
 
     // Cache storage
-    private final Map<String, MemberProfile> memberProfilesCache = new ConcurrentHashMap<>();
-    private final Map<String, Activity> activitiesCache = new ConcurrentHashMap<>();
+    private volatile Map<String, MemberProfile> memberProfilesCache = Map.of();
+    private volatile Map<String, Activity> activitiesCache = Map.of();
     
     // Cache metadata
     private volatile LocalDateTime memberProfilesLastRefresh;
@@ -53,12 +54,6 @@ public class CacheService {
     // Locks for thread-safe cache refresh
     private final ReentrantLock memberProfilesLock = new ReentrantLock();
     private final ReentrantLock activitiesLock = new ReentrantLock();
-
-    @PostConstruct
-    public void initialize() {
-        System.out.println("Cache service initialized with refresh interval: " + refreshIntervalMinutes + " minutes");
-        // Initial cache population will happen on first access
-    }
 
     /**
      * Get all cached member profiles (Docker captains).
@@ -113,45 +108,31 @@ public class CacheService {
     public void refreshMemberProfiles() {
         memberProfilesLock.lock();
         try {
-            System.out.println("Refreshing member profiles cache...");
-            memberProfilesCache.clear();
-            
+            Map<String, MemberProfile> profiles = new HashMap<>();
             String authHeader = authService.getAccessToken();
             int page = 0;
-            boolean hasMoreData = true;
-            int totalProfiles = 0;
 
-            while (hasMoreData) {
-                try {
-                    MemberProfilesResponse response = apiClient.getMemberProfiles(
-                            communitySlug, page, pageSize, authHeader);
-                    
-                    if (response.getContent() != null && !response.getContent().isEmpty()) {
-                        for (MemberProfile profile : response.getContent()) {
-                            if (profile.getUserId() != null) {
-                                memberProfilesCache.put(profile.getUserId(), profile);
-                                totalProfiles++;
-                            }
-                        }
-                        
-                        // Check if we have more pages
-                        hasMoreData = response.getContent().size() == pageSize;
-                        page++;
-                    } else {
-                        hasMoreData = false;
-                    }
-                } catch (Exception e) {
-                    System.err.println("Error fetching member profiles page " + page + ": " + e.getMessage());
-                    hasMoreData = false;
+            List<MemberProfile> content;
+            do {
+                MemberProfilesResponse response = apiClient.getMemberProfiles(
+                        communitySlug, page++, pageSize, authHeader);
+                content = response.getContent();
+                if (content == null) {
+                    break;
                 }
-            }
+                for (MemberProfile profile : content) {
+                    if (profile.getUserId() != null) {
+                        profiles.put(profile.getUserId(), profile);
+                    }
+                }
+            } while (content.size() == pageSize);
 
+            memberProfilesCache = Map.copyOf(profiles);
             memberProfilesLastRefresh = LocalDateTime.now();
-            System.out.println("Member profiles cache refreshed. Total profiles: " + totalProfiles);
-            
-        } catch (Exception e) {
-            System.err.println("Error refreshing member profiles cache: " + e.getMessage());
-            e.printStackTrace();
+        } catch (WebApplicationException e) {
+            throw new IllegalStateException("Advocu member profiles request returned HTTP " + e.getResponse().getStatus());
+        } catch (ProcessingException e) {
+            throw new IllegalStateException("Could not read member profiles from Advocu");
         } finally {
             memberProfilesLock.unlock();
         }
@@ -163,45 +144,31 @@ public class CacheService {
     public void refreshActivities() {
         activitiesLock.lock();
         try {
-            System.out.println("Refreshing activities cache...");
-            activitiesCache.clear();
-            
+            Map<String, Activity> activities = new HashMap<>();
             String authHeader = authService.getAccessToken();
             int page = 0;
-            boolean hasMoreData = true;
-            int totalActivities = 0;
 
-            while (hasMoreData) {
-                try {
-                    ActivitiesResponse response = apiClient.getActivities(
-                            communitySlug, null, null, page, pageSize, null, authHeader);
-                    
-                    if (response.getContent() != null && !response.getContent().isEmpty()) {
-                        for (Activity activity : response.getContent()) {
-                            if (activity.getActivityId() != null) {
-                                activitiesCache.put(activity.getActivityId(), activity);
-                                totalActivities++;
-                            }
-                        }
-                        
-                        // Check if we have more pages
-                        hasMoreData = response.getContent().size() == pageSize;
-                        page++;
-                    } else {
-                        hasMoreData = false;
-                    }
-                } catch (Exception e) {
-                    System.err.println("Error fetching activities page " + page + ": " + e.getMessage());
-                    hasMoreData = false;
+            List<Activity> content;
+            do {
+                ActivitiesResponse response = apiClient.getActivities(
+                        communitySlug, null, null, page++, pageSize, null, authHeader);
+                content = response.getContent();
+                if (content == null) {
+                    break;
                 }
-            }
+                for (Activity activity : content) {
+                    if (activity.getActivityId() != null) {
+                        activities.put(activity.getActivityId(), activity);
+                    }
+                }
+            } while (content.size() == pageSize);
 
+            activitiesCache = Map.copyOf(activities);
             activitiesLastRefresh = LocalDateTime.now();
-            System.out.println("Activities cache refreshed. Total activities: " + totalActivities);
-            
-        } catch (Exception e) {
-            System.err.println("Error refreshing activities cache: " + e.getMessage());
-            e.printStackTrace();
+        } catch (WebApplicationException e) {
+            throw new IllegalStateException("Advocu activities request returned HTTP " + e.getResponse().getStatus());
+        } catch (ProcessingException e) {
+            throw new IllegalStateException("Could not read activities from Advocu");
         } finally {
             activitiesLock.unlock();
         }

@@ -6,6 +6,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
 import jakarta.inject.Singleton;
+import jakarta.ws.rs.ProcessingException;
+import jakarta.ws.rs.WebApplicationException;
 
 @Singleton
 public class AdvocuAuthService {
@@ -30,9 +32,15 @@ public class AdvocuAuthService {
             return accessToken;
         }
 
-        AuthResponse authResponse = authClient.getAccessToken("client_credentials", clientId, clientSecret);
-        tokenExpirationTime = System.currentTimeMillis() + (authResponse.getExpiresIn() * 1000) - 10000;
-        accessToken = "Bearer " + authResponse.getAccessToken();
+        try {
+            AuthResponse authResponse = authClient.getAccessToken("client_credentials", clientId, clientSecret);
+            tokenExpirationTime = System.currentTimeMillis() + (authResponse.getExpiresIn() * 1000L) - 10000;
+            accessToken = "Bearer " + authResponse.getAccessToken();
+        } catch (WebApplicationException e) {
+            throw new IllegalStateException("Advocu OAuth request returned HTTP " + e.getResponse().getStatus());
+        } catch (ProcessingException e) {
+            throw new IllegalStateException("Could not read OAuth token from Advocu");
+        }
 
         return accessToken;
     }
